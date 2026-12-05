@@ -23,3 +23,5 @@ _config.yml
 tsconfig.json
 tslint.json
 eslint.config.mjs
+.gitleaks.toml
+.nvmrc
