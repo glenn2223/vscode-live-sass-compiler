@@ -6,12 +6,17 @@ import * as zlib from "zlib";
 const ROOT = path.resolve(__dirname, "..", "..");
 const WORKFLOWS = path.join(ROOT, ".github", "workflows");
 
+/** A text file, with Windows line endings (from a Windows checkout) made Unix. */
+function readText(file: string): string {
+    return fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+}
+
 const workflows = fs
     .readdirSync(WORKFLOWS)
     .filter((name) => /\.ya?ml$/.test(name))
     .map((name) => ({
         name,
-        text: fs.readFileSync(path.join(WORKFLOWS, name), "utf8"),
+        text: readText(path.join(WORKFLOWS, name)),
     }));
 
 /** A script under `.github/scripts/`, which is CommonJS and has no types. */
@@ -226,9 +231,8 @@ suite("GitHub workflows", () => {
             }
         }
 
-        const installer = fs.readFileSync(
+        const installer = readText(
             path.join(ROOT, ".github", "scripts", "install-gitleaks.sh"),
-            "utf8",
         );
         assert.match(installer, /^VERSION=\d+\.\d+\.\d+$/m);
         assert.match(installer, /^SHA256=[0-9a-f]{64}$/m);
@@ -236,10 +240,7 @@ suite("GitHub workflows", () => {
             installer.indexOf("sha256sum --check") < installer.indexOf("tar "),
         );
 
-        const config = fs.readFileSync(
-            path.join(ROOT, ".gitleaks.toml"),
-            "utf8",
-        );
+        const config = readText(path.join(ROOT, ".gitleaks.toml"));
         assert.match(config, /^useDefault = true$/m);
         assert.doesNotMatch(config, /disabledRules|^\s*\[\[rules\]\]/m);
         assert.ok(!fs.existsSync(path.join(ROOT, ".gitleaksignore")));
