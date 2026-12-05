@@ -2,13 +2,15 @@
 
 ## Supported versions
 
-Fixes are released in a new version; older versions are not patched.
+Fixes are released in a new 7.x version, on the Marketplace and Open VSX; older versions are not
+patched. Version 6 is no longer maintained: a fix for a serious vulnerability may still be released
+for it, at the maintainer's discretion.
 
-| Version                                                | Supported |
-| ------------------------------------------------------ | --------- |
-| The latest release on the Marketplace and Open VSX     | Yes       |
-| The latest pre-release on the Marketplace and Open VSX | Yes       |
-| Anything older                                         | No        |
+| Version                                    | Supported                        |
+| ------------------------------------------ | -------------------------------- |
+| 7.x: the latest release or the pre-release | Yes                              |
+| 6.x                                        | Serious vulnerabilities, at most |
+| 5.x and older                              | No                               |
 
 ## Report a vulnerability
 
