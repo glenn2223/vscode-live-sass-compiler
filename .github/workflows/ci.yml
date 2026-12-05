@@ -1,9 +1,9 @@
 name: CI
 
 # The cheapest job decides first. Linux scans for secrets, checks, tests and (on a push) packages;
-# Windows then runs the tests, and macOS runs them on a push to `master` or `next`, or when a manual
-# run asks. A change to documentation alone stops after Linux. Branch protection requires only the
-# last job, "all checks passed": a job that is skipped would otherwise leave a pull request waiting.
+# Windows and macOS then run the tests, because the extension ships a native compiler for each. A
+# change to documentation alone stops after Linux. Branch protection requires only the last job,
+# "all checks passed": a job that is skipped would otherwise leave a pull request waiting.
 on:
     push:
         branches:
@@ -11,12 +11,6 @@ on:
             - next
     pull_request:
     workflow_dispatch:
-        inputs:
-            macos:
-                description: Also run the tests on macOS
-                required: false
-                type: boolean
-                default: false
 
 permissions:
     contents: read
@@ -162,7 +156,7 @@ jobs:
     macos:
         name: macOS tests
         needs: linux
-        if: (github.event_name == 'push' && needs.linux.outputs.code == 'true') || (github.event_name == 'workflow_dispatch' && inputs.macos)
+        if: needs.linux.outputs.code == 'true'
         runs-on: macos-latest
         timeout-minutes: 20
         steps:
@@ -183,8 +177,8 @@ jobs:
             - name: Run tests
               run: npm test
 
-    # The one check branch protection requires. A job skipped for a documentation-only change, or
-    # macOS on a pull request, counts as passing; anything else that did not succeed fails it.
+    # The one check branch protection requires. A job skipped for a documentation-only change counts
+    # as passing; anything else that did not succeed fails it.
     passed:
         name: all checks passed
         needs:
