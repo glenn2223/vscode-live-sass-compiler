@@ -61,9 +61,14 @@ suite("Extension Tests", function () {
                 (await vscode.workspace.findFiles("css/*.scss"))[0],
             );
 
-        doc.edit((edit) => {
-            edit.insert(new vscode.Position(2, 1), " ");
-        });
+        // Wait for the edit: saving a document that isn't dirty yet writes
+        // nothing, so nothing would compile
+        assert.ok(
+            await doc.edit((edit) => {
+                edit.insert(new vscode.Position(2, 1), " ");
+            }),
+            "Edit failed",
+        );
 
         // Save the file
         if (!(await doc.document.save())) {
