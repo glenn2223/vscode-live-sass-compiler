@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+    - name: Questions and ideas
+      url: https://github.com/glenn2223/vscode-live-sass-compiler/discussions
+      about: Ask for help, or discuss an idea before it becomes a feature request.
+    - name: Security vulnerability
+      url: https://github.com/glenn2223/vscode-live-sass-compiler/security/advisories/new
+      about: Report a security problem privately. Never in a public issue.

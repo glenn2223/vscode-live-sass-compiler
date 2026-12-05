@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not compile, or compiles in the wrong way or place.
+labels:
+    - bug
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Thanks for reporting. Running **Live Sass: Report an issue** from the Command Palette copies the last error to your clipboard; paste it under "Output" below.
+    - type: input
+      id: version
+      attributes:
+          label: Extension version
+          description: From the Extensions view. Say if it is a pre-release.
+          placeholder: 7.1.0 (pre-release)
+      validations:
+          required: true
+    - type: input
+      id: vscode
+      attributes:
+          label: VS Code version and platform
+          placeholder: 1.110.0, Windows 11 x64
+      validations:
+          required: true
+    - type: textarea
+      id: what
+      attributes:
+          label: What happened, and what you expected
+      validations:
+          required: true
+    - type: textarea
+      id: steps
+      attributes:
+          label: Steps to reproduce
+          description: The smallest Sass file and folder layout that shows the problem, if you can.
+          placeholder: |
+              1. Open a folder containing `scss/main.scss`
+              2. Click "Watch Sass"
+              3. ...
+      validations:
+          required: true
+    - type: textarea
+      id: settings
+      attributes:
+          label: Your `liveSassCompile` settings
+          description: From your user and workspace settings. Remove anything private.
+          render: jsonc
+    - type: textarea
+      id: output
+      attributes:
+          label: Output
+          description: >-
+              From **Live Sass: Report an issue**, or the Live Sass output
+              window after **Live Sass: Show Output On: Debug**.
+          render: text
