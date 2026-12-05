@@ -44,7 +44,7 @@ suite("Extension Tests", function () {
     });
 
     test("VS Code save generates files", async function () {
-        this.timeout(10000);
+        this.timeout(25000);
 
         const expectedFiles = [
                 vscode.Uri.file("css/sample.scss"),
@@ -61,17 +61,24 @@ suite("Extension Tests", function () {
                 (await vscode.workspace.findFiles("css/*.scss"))[0],
             );
 
-        doc.edit((edit) => {
-            edit.insert(new vscode.Position(2, 1), " ");
-        });
+        // Wait for the edit: saving a document that isn't dirty yet writes
+        // nothing, so nothing would compile
+        assert.ok(
+            await doc.edit((edit) => {
+                edit.insert(new vscode.Position(2, 1), " ");
+            }),
+            "Edit failed",
+        );
 
         // Save the file
         if (!(await doc.document.save())) {
             assert.ok(false, "Save failed");
         }
 
-        // Poll until all expected files appear, with a deadline well before the mocha timeout
-        const pollDeadline = Date.now() + 8000;
+        // Poll until all expected files appear, with a deadline well before the
+        // mocha timeout. The first compile starts the Sass compiler, which takes
+        // up to several seconds on a hosted macOS runner
+        const pollDeadline = Date.now() + 20000;
         let actualFiles: string[] = [];
         while (Date.now() < pollDeadline) {
             actualFiles = (await vscode.workspace.findFiles("css/**")).map(
