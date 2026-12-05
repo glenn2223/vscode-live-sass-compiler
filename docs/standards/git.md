@@ -35,14 +35,19 @@ Optional body: why the change was made, not a restatement of the diff.
 ```
 
 For example: `Fix VSIX filename format in publish workflow`. Keep the `Co-Authored-By` trailer on
-commits made with AI assistance. Keep a mechanical change (formatting, a regenerated lockfile) in a
-commit of its own, so the commits that change behaviour can be read alone.
+commits made with AI assistance.
 
 ## Pull requests
 
-Every change to `master` or `next` goes through a pull request, including release fixes. A pull
-request is merged with a merge commit titled `<PR title> - PR#<number> from <author>`, which keeps
-its individual commits and their trailers.
+Every change to `master` or `next` goes through a pull request, including release fixes. Pull
+requests are squash-merged, so each becomes one commit on its base:
+
+- The pull request title becomes the commit subject, followed by its number (`(#123)`). Write the
+  title as a commit subject: imperative, plain English, about what changes.
+- The commit body lists the pull request's commits, so their messages and `Co-Authored-By` trailers
+  are kept.
+- Keep a mechanical change (formatting, a regenerated lockfile, a dependency bump) in a pull request
+  of its own, so that the commits that change behaviour can be read alone.
 
 Before merging, bring the branch up to date with its base and let the checks run again on the
 result. Do not merge a change whose checks passed only before the update.

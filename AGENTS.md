@@ -67,7 +67,8 @@ Full detail: [docs/standards/code-style.md](docs/standards/code-style.md).
 - **Commits:** an imperative subject in plain English, such as
   `Fix VSIX filename format in publish workflow`; a body for the why. Commits made with AI
   assistance keep the `Co-Authored-By` trailer.
-- **Pull requests:** merged with a merge commit titled `<PR title> - PR#<number> from <author>`.
+- **Pull requests:** squash-merged. The pull request title becomes the commit subject, so write it
+  as one; keep a mechanical change in a pull request of its own.
 - **Which branch:** `master` is the default branch and is where releases are tagged; `next` is the
   pre-release line. See [docs/standards/git.md](docs/standards/git.md#branches) before you branch.
 - **Hand off on local checks:** `npm run vscode:prepublish` and `npm test` pass before a pull

@@ -49,7 +49,8 @@ it and [docs/settings.md](docs/settings.md) together, and add the change to `CHA
 
 Complete the pull request template: why the change is needed, what it changes, and exactly what you
 verified. Before merging, the branch is brought up to date with its base and the checks run again.
-Pull requests are merged with a merge commit.
+Pull requests are squash-merged, so the title becomes the commit subject: write it as one. Put a
+mechanical change (formatting, a regenerated lockfile) in a pull request of its own.
 
 Never put tokens, credentials or private configuration in an issue, test, log or commit.
 
