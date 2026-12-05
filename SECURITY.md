@@ -62,11 +62,9 @@ only what its settings ask once you do.
 ## The extension itself
 
 - The bundle (`out/extension.js`) is built by Rollup from `src/` and its shipped dependencies:
-  `sass-embedded`, `postcss`, `autoprefixer` and `picomatch`. A platform's VSIX also holds that
-  platform's native compiler, and the universal VSIX the `sass` package. A VSIX holds the bundle,
-  the compiler, the README, changelog, licence, `docs/settings.md`,
+  `sass-embedded`, `postcss`, `autoprefixer` and `picomatch`. A VSIX holds the bundle, the Sass
+  compiler it runs, `package.json`, the README, changelog, licence, `docs/settings.md`,
   `docs/faqs.md` and the icon: no source, test or credential.
-- A publishing credential is never stored in the repository. Releases are published only by
-  `.github/workflows/publish.yml`, when a GitHub release is published, on the version and commit the
-  release names.
+- A publishing credential is never stored in the repository. Releases are built and published by
+  `.github/workflows/publish.yml`.
 - Dependabot security updates are on, and GitHub's CodeQL analysis runs on the default branch.
