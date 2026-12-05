@@ -1,0 +1,33 @@
+# Version updates go to `next`, where the extension is built and released from until a pre-release
+# line becomes a release; `master` receives them when `next` is merged into it. Security updates
+# always go to the default branch, `master`, whatever this file says.
+version: 2
+updates:
+    - package-ecosystem: npm
+      directory: /
+      target-branch: next
+      schedule:
+          interval: monthly
+      groups:
+          development-dependencies:
+              dependency-type: development
+          production-dependencies:
+              dependency-type: production
+              update-types:
+                  - minor
+                  - patch
+      ignore:
+          # Must not be newer than `engines.vscode` in package.json, or vsce refuses to package.
+          # Raise both together, with the VS Code version `src/test/runTest.ts` tests against.
+          - dependency-name: "@types/vscode"
+      open-pull-requests-limit: 10
+
+    - package-ecosystem: github-actions
+      directory: /
+      target-branch: next
+      schedule:
+          interval: monthly
+      groups:
+          actions:
+              patterns:
+                  - "*"
