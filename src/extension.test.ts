@@ -46,68 +46,39 @@ suite("Extension Tests", function () {
     test("VS Code save generates files", async function () {
         this.timeout(25000);
 
-        const workspaceFolder = vscode.workspace.workspaceFolders![0],
-            expectedFiles = [
+        const expectedFiles = [
                 vscode.Uri.file("css/sample.scss"),
                 vscode.Uri.file("css/sample.css.map"),
                 vscode.Uri.file("css/sample.css"),
             ].map((file) =>
                 vscode.Uri.joinPath(
-                    workspaceFolder.uri,
+                    vscode.workspace.workspaceFolders![0].uri,
                     file.path,
                 ).path.toLowerCase(),
             ),
             // Open the SCSS file specifically so saving it triggers SASS compilation
             doc = await vscode.window.showTextDocument(
                 (await vscode.workspace.findFiles("css/*.scss"))[0],
-            ),
-            originalLine = doc.document.lineAt(2).text;
+            );
 
-        // The extension compiles when the workspace's file watcher reports a
-        // change, not on VS Code's save event. On macOS that watcher can start
-        // after the workspace opens and miss a save made straight away. So
-        // save until a watcher of our own, fed the same events as the
-        // extension's, reports the change
-        let changeSeen = false,
-            saves = 0;
-        const watcher = vscode.workspace.createFileSystemWatcher(
-            new vscode.RelativePattern(workspaceFolder, "css/*.scss"),
-            true,
-            false,
-            true,
+        // Wait for the edit: saving a document that isn't dirty yet writes
+        // nothing, so nothing would compile
+        assert.ok(
+            await doc.edit((edit) => {
+                edit.insert(new vscode.Position(2, 1), " ");
+            }),
+            "Edit failed",
         );
-        watcher.onDidChange(() => (changeSeen = true));
 
-        try {
-            for (let attempt = 1; !changeSeen; attempt++) {
-                assert.ok(attempt <= 5, "No file watcher reported the save");
-
-                // Wait for the edit: saving a document that isn't dirty yet
-                // writes nothing, so nothing would compile
-                assert.ok(
-                    await doc.edit((edit) => {
-                        edit.insert(new vscode.Position(2, 1), " ");
-                    }),
-                    "Edit failed",
-                );
-                assert.ok(await doc.document.save(), "Save failed");
-                saves++;
-
-                const watchDeadline = Date.now() + 2000;
-                while (!changeSeen && Date.now() < watchDeadline) {
-                    await new Promise((resolve) => setTimeout(resolve, 100));
-                }
-            }
-        } finally {
-            watcher.dispose();
+        // Save the file
+        if (!(await doc.document.save())) {
+            assert.ok(false, "Save failed");
         }
 
-        if (saves > 1) {
-            console.log(`      The file watcher missed ${saves - 1} save(s)`);
-        }
-
-        // Poll until all expected files appear, with a deadline well before the mocha timeout
-        const pollDeadline = Date.now() + 8000;
+        // Poll until all expected files appear, with a deadline well before the
+        // mocha timeout. The first compile starts the Sass compiler, which takes
+        // up to several seconds on a hosted macOS runner
+        const pollDeadline = Date.now() + 20000;
         let actualFiles: string[] = [];
         while (Date.now() < pollDeadline) {
             actualFiles = (await vscode.workspace.findFiles("css/**")).map(
@@ -123,7 +94,7 @@ suite("Extension Tests", function () {
 
         // Revert change
         await doc.edit((edit) =>
-            edit.replace(doc.document.lineAt(2).range, originalLine),
+            edit.replace(new vscode.Range(2, 0, 2, 2), "}"),
         );
 
         await doc.document.save();

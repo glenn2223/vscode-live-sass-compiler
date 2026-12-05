@@ -7,6 +7,10 @@ export function run(): Promise<void> {
     const mocha = new Mocha({
         ui: "tdd",
         color: true,
+        // Tests drive a real VS Code: a settings change or a compile crosses
+        // processes and the disk, which can take over Mocha's default of two
+        // seconds on a busy CI runner
+        timeout: 10000,
     });
 
     const testsRoot = path.resolve(__dirname, "..");
