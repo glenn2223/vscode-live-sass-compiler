@@ -70,10 +70,23 @@ suite("Extension Tests", function () {
             "Edit failed",
         );
 
+        // DIAGNOSTIC: record when the save, a file watcher event and the CSS happen
+        const started = Date.now(),
+            events: string[] = [],
+            note = (what: string) => events.push(`${Date.now() - started}ms ${what}`),
+            diagWatcher = vscode.workspace.createFileSystemWatcher("**/*.{sass,scss,css}");
+        diagWatcher.onDidChange((uri) => note(`watcher change ${uri.path.split("/").pop()}`));
+        diagWatcher.onDidCreate((uri) => note(`watcher create ${uri.path.split("/").pop()}`));
+        const saveListener = vscode.workspace.onDidSaveTextDocument((d) =>
+            note(`onDidSave ${d.uri.path.split("/").pop()}`),
+        );
+        note(`dirty before save: ${doc.document.isDirty}`);
+
         // Save the file
         if (!(await doc.document.save())) {
             assert.ok(false, "Save failed");
         }
+        note("save() resolved");
 
         // Poll until all expected files appear, with a deadline well before the
         // mocha timeout. The first compile starts the Sass compiler, which takes
@@ -89,6 +102,11 @@ suite("Extension Tests", function () {
             }
             await new Promise((resolve) => setTimeout(resolve, 200));
         }
+
+        note(`poll ended, files: ${actualFiles.map((f) => f.split("/").pop()).join(",")}`);
+        diagWatcher.dispose();
+        saveListener.dispose();
+        console.log("      DIAGNOSTIC save test:\n        " + events.join("\n        "));
 
         assert.deepEqual(actualFiles.sort(), expectedFiles.sort());
 
