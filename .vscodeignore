@@ -2,6 +2,13 @@ _layouts/**
 _site
 _site/**
 .github/**
+ai/**
+docs/standards/**
+AGENTS.md
+CLAUDE.md
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+SECURITY.md
 .vscode/**
 .vscode-test/**
 assets/**
