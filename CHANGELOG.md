@@ -23,7 +23,7 @@ Types of changes
 
 All notable changes to this project will be documented in this file.
 
-## [7.1.1 (pre-release)][7.1.1] - 2026-11-13
+## [7.1.1 (pre-release)][7.1.1] - 2026-12-06
 
 <small>[Compare to previous release][comp:7.1.1]</small>
 
@@ -44,6 +44,7 @@ The following were all introduced in `7.1.0`
 - Saving a file in the editor always compiles it again. The file watcher alone would miss:
     - Files that aren't in a workspace folder (including when no folder is open)
     - On Linux, files in a folder that was created at the same time as its parent (e.g. after a git checkout)
+    - Saves that the file watcher doesn't report at all, which we saw happen often on macOS
 - "Compile all" matches `includeItems`, `excludeList` and `partialsList` in the same way as a changed file does (using `picomatch`) which means:
     - Extglobs, negation and the other documented patterns work again
     - Matching is case-insensitive again
@@ -51,6 +52,10 @@ The following were all introduced in `7.1.0`
     - A broad `includeItems` pattern no longer picks up non-Sass files
 - Sass files with an upper-case extension (e.g. `.SCSS`) are watched and found again
 - The VS Code `files.exclude` setting no longer hides files from "compile all"
+
+### Updated
+
+- `postcss` to `8.5.34` [Changelog][cl:pc], along with other shipped dependencies, clearing the advisories `npm audit` reported
 
 ### Changed
 
@@ -62,6 +67,7 @@ The following were all introduced in `7.1.0`
 - Added tests for what each of the file and output settings is designed to do - alone and in combination
 - Added tests for the watch behaviour: what does (and doesn't) trigger a compile
 - The tests also run with the pure JS compiler, and the universal VSIX is built and checked, before every merge and publish
+- Releases are published with Trusted Publishing from an approved GitHub environment, with no stored token. Every VSIX is checked before the first is published
 
 ## [7.1.0 (pre-release)][7.1.0] - 2026-04-14
 
