@@ -49,10 +49,50 @@ function vsixName(name, version, target) {
 
 /**
  * Lines that let the universal VSIX carry the pure JS compiler, which `.vscodeignore` leaves out of
- * the platform ones.
+ * the platform ones, with every package it needs to run (`sass-fallback-vscodeignore.js` finds them).
  */
 function universalIgnoreLines() {
-    return ["!node_modules/sass", "!node_modules/sass/**"];
+    return execFileSync(
+        process.execPath,
+        [path.join(__dirname, "sass-fallback-vscodeignore.js")],
+        { cwd: ROOT, encoding: "utf8" },
+    )
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+}
+
+/**
+ * Packages the universal VSIX, then refuses it unless it can compile Sass with only what's inside
+ * it (`check-universal-vsix.js`). Unpacked outside the repository, so nothing is found in its
+ * node_modules by accident.
+ * @param {string[]} vsceArgs Arguments for `npx`, ending with `--out <file>`
+ */
+function packageUniversal(vsceArgs) {
+    const ignoreFile = path.join(ROOT, ".vscodeignore");
+    const ignore = fs.readFileSync(ignoreFile, "utf8");
+    const file = vsceArgs[vsceArgs.length - 1];
+
+    try {
+        fs.writeFileSync(
+            ignoreFile,
+            `${ignore.trimEnd()}\n${universalIgnoreLines().join("\n")}\n`,
+        );
+        run("npx", vsceArgs);
+    } finally {
+        fs.writeFileSync(ignoreFile, ignore);
+    }
+
+    const unpacked = fs.mkdtempSync(path.join(os.tmpdir(), "universal-vsix-"));
+    try {
+        run("unzip", ["-q", file, "-d", unpacked]);
+        run(process.execPath, [
+            path.join(__dirname, "check-universal-vsix.js"),
+            unpacked,
+        ]);
+    } finally {
+        fs.rmSync(unpacked, { recursive: true, force: true });
+    }
 }
 
 function run(command, args) {
@@ -131,8 +171,14 @@ function unpackPinned(lock, pkg, folder) {
 function main() {
     const channel = process.argv[2];
 
-    if (channel !== "pre-release" && channel !== "release") {
-        throw new Error("Usage: package-vsix.js <pre-release|release>");
+    if (
+        channel !== "pre-release" &&
+        channel !== "release" &&
+        channel !== "universal"
+    ) {
+        throw new Error(
+            "Usage: package-vsix.js <pre-release|release|universal>",
+        );
     }
 
     const manifest = JSON.parse(
@@ -161,6 +207,15 @@ function main() {
         fs.rmSync(folder, { recursive: true, force: true });
     }
 
+    // `universal`: only the universal VSIX, to check it on every pull request. The native
+    // compilers stay removed, so the tests that follow use the pure JS one
+    if (channel === "universal") {
+        packageUniversal(
+            vsce(undefined, vsixName(manifest.name, manifest.version)),
+        );
+        return;
+    }
+
     for (const [target, suffix] of TARGETS) {
         const pkg = `sass-embedded-${suffix}`;
         const folder = path.join(ROOT, "node_modules", pkg);
@@ -178,19 +233,10 @@ function main() {
         console.log("::endgroup::");
     }
 
-    const ignoreFile = path.join(ROOT, ".vscodeignore");
-    const ignore = fs.readFileSync(ignoreFile, "utf8");
-
     console.log("::group::universal");
-    try {
-        fs.writeFileSync(
-            ignoreFile,
-            `${ignore.trimEnd()}\n${universalIgnoreLines().join("\n")}\n`,
-        );
-        run("npx", vsce(undefined, vsixName(manifest.name, manifest.version)));
-    } finally {
-        fs.writeFileSync(ignoreFile, ignore);
-    }
+    packageUniversal(
+        vsce(undefined, vsixName(manifest.name, manifest.version)),
+    );
     console.log("::endgroup::");
 }
 

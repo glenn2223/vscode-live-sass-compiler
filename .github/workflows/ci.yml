@@ -106,6 +106,17 @@ jobs:
               if: ${{ !cancelled() && steps.install.outcome == 'success' }}
               run: npm run vscode:prepublish
 
+            # The universal VSIX has no native compiler, so the extension falls back to pure JS
+            # `sass`, which must be packaged with everything it needs. This removes the native
+            # compilers, so the tests then run again with the pure JS one
+            - name: Check the universal VSIX can compile
+              if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+              run: node .github/scripts/package-vsix.js universal
+
+            - name: Run tests with the pure JS compiler
+              if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+              run: xvfb-run -a npm test
+
             # A push packages every VSIX, as Publish does, and checks each one; a pull request does not
             - name: Decide the channel
               id: channel

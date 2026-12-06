@@ -23,6 +23,46 @@ Types of changes
 
 All notable changes to this project will be documented in this file.
 
+## [7.1.1 (pre-release)][7.1.1] - 2026-11-13
+
+<small>[Compare to previous release][comp:7.1.1]</small>
+
+### Fixed
+
+- `partialsList` is now relative to `forceBaseDirectory`, in the same way that `includeItems` and `excludeList` are  
+  Before this, "compile all" read the patterns from the base directory while a changed file read them from the workspace folder. So, a folder of partials (e.g. `/partials/**`) was only treated as partials by one of the two  
+  **Note:** if you use `forceBaseDirectory` and have a `partialsList` pattern that starts with the path of the base directory, remove that part of the pattern. Patterns that start with `/**/` (like the default) are not affected
+
+The following were all introduced in `7.1.0`
+
+- One Sass compiler process is now shared by every compile. A process was being started for each file (and each of its `formats`), all at the same time. Compiling 60 files in two formats started 120 processes; it now uses one and takes less than half the time  
+  The process is stopped after 5 minutes without use, and started again when it's next needed
+- The universal VSIX (the one used when there's no native Sass compiler for your platform) can compile again  
+  It relied on `sass-embedded` falling back to the pure JS `sass` package, which it can't do. Nothing was compiled and the status bar stayed on "Working on it...". The extension now uses the pure JS `sass` package itself on those platforms, and the VSIX includes everything that package needs
+- A changed partial now respects `forceBaseDirectory`, `excludeList` and `includeItems`  
+  Any partial written anywhere in the workspace (build output, `node_modules`, etc.) was causing every file to be compiled
+- Saving a file in the editor always compiles it again. The file watcher alone would miss:
+    - Files that aren't in a workspace folder (including when no folder is open)
+    - On Linux, files in a folder that was created at the same time as its parent (e.g. after a git checkout)
+- "Compile all" matches `includeItems`, `excludeList` and `partialsList` in the same way as a changed file does (using `picomatch`) which means:
+    - Extglobs, negation and the other documented patterns work again
+    - Matching is case-insensitive again
+    - Two or more `includeItems` can contain braces (e.g. `*.{scss,sass}`); nothing was being found
+    - A broad `includeItems` pattern no longer picks up non-Sass files
+- Sass files with an upper-case extension (e.g. `.SCSS`) are watched and found again
+- The VS Code `files.exclude` setting no longer hides files from "compile all"
+
+### Changed
+
+- When several partials change together (a git checkout, a build, "Save All") everything is compiled once, rather than once per partial  
+  Files that changed alongside them are left for that compile, instead of also being compiled on their own
+
+### Other
+
+- Added tests for what each of the file and output settings is designed to do - alone and in combination
+- Added tests for the watch behaviour: what does (and doesn't) trigger a compile
+- The tests also run with the pure JS compiler, and the universal VSIX is built and checked, before every merge and publish
+
 ## [7.1.0 (pre-release)][7.1.0] - 2026-04-14
 
 <small>[Compare to previous release][comp:7.1.0]</small>
@@ -871,6 +911,8 @@ All notable changes to this project will be documented in this file.
 | 0.0.2   | 11.07.17   | Small description updated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 0.0.1   | 11.07.17   | Initial Preview Release with following key features. <br> – Live SASS & SCSS Compile. <br> – Customizable file location of exported CSS. <br> – Customizable exported CSS Style (`expanded`, `compact`, `compressed`, `nested`.)<br> – Quick Status bar control.<br> – Live Reload to browser (`Live Server` extension dependency).                                                                                                                                                                                                                                                                                                                                                                          |
 
+[7.1.1]: https://github.com/glenn2223/vscode-live-sass-compiler/releases/tag/v7.1.1
+[comp:7.1.1]: https://github.com/glenn2223/vscode-live-sass-compiler/compare/v7.1.0...v7.1.1
 [7.1.0]: https://github.com/glenn2223/vscode-live-sass-compiler/releases/tag/v7.1.0
 [comp:7.1.0]: https://github.com/glenn2223/vscode-live-sass-compiler/compare/v6.1.5...v7.1.0
 [6.1.5]: https://github.com/glenn2223/vscode-live-sass-compiler/releases/tag/v6.1.5
