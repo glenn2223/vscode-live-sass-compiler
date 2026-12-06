@@ -1,119 +1,191 @@
-name: Publish CI
+name: Publish
 
+# Publishes a published GitHub release to the Visual Studio Marketplace and Open VSX. A manual run
+# builds, tests and packages the branch it is run on, and publishes nothing.
+#
+# No publishing credential is stored, in the repository or in GitHub. The publish job alone may ask
+# GitHub for an OIDC token, only once the `marketplace` environment's reviewer approves the run, and
+# trades it for a credential that lasts minutes: Marketplace Trusted Publishing (`vsce publish
+# --oidc`) and Open VSX trusted publishing (`ovsx publish --trusted-publishing`). Each registry
+# accepts the token only from this repository, this file and that environment. The job that builds
+# and tests has no token. No install script runs, no job restores a cache, and every action is used by
+# its commit. No job can write to the repository: the VSIX files are the run's artifact, not assets of
+# the release, so the release can be immutable (its assets would have to be attached before it was
+# published, and this runs after). `src/test/workflows.test.ts` checks these rules.
+#
+# The channel comes from the version: the Marketplace takes only major.minor.patch, so an odd minor
+# (7.1.x) is a pre-release, published with `--pre-release`, and an even minor (7.2.x) a release.
+# Before anything is installed, `.github/scripts/release-check.js` refuses a release whose tag is
+# not `v` + the version, whose pre-release box disagrees with the version, or whose commit is not on
+# `next` (a pre-release) or `master` (a release).
+#
+# Setting this up again (each step names this file, `publish.yml`, and the environment, `marketplace`):
+#
+# - Marketplace: on https://marketplace.visualstudio.com/manage, publisher `glenn2223`, open
+#   Trusted Publishing and create a policy with repository owner `glenn2223`, repository
+#   `vscode-live-sass-compiler`, workflow `publish.yml` and environment `marketplace`.
+# - Open VSX: under https://open-vsx.org/user-settings/trusted-publishers, register a GitHub Actions
+#   trusted publisher for `glenn2223.live-sass` with the same repository, workflow and environment.
+# - GitHub: create the `marketplace` environment with a required reviewer, administrators not
+#   allowed to bypass it, and deployments limited to tags matching `v*`. A tag can name any commit:
+#   before approving, look at the commit the release names.
+#
+# A run that fails partway can be re-run ("Re-run failed jobs"): a later attempt skips each file a
+# registry already has, where the first attempt refuses it.
 on:
     release:
         types:
             - published
-
-    # ALLOW MANUAL RUNS
     workflow_dispatch:
 
-# Explicit minimal permissions following security best practices
 permissions:
-    contents: write # Required to checkout code and upload release assets
+    contents: read
+
+concurrency:
+    group: publish-${{ github.ref }}
+    cancel-in-progress: false
 
 jobs:
+    # Builds, tests and packages with no secret, no OIDC token and no cache. What it packages is
+    # what the publish job publishes, unrebuilt.
     build:
+        name: Build, test and package
         runs-on: ubuntu-latest
+        timeout-minutes: 40
+        outputs:
+            channel: ${{ steps.release.outputs.channel }}
         steps:
-            - name: Checkout
-              uses: actions/checkout@v4
-
-            - name: Install Node.js
-              uses: actions/setup-node@v4
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  node-version: 20.x
+                  # Every branch, so the release's commit can be checked against `next` and `master`
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - name: Check the release against the version and its branch
+              id: release
+              env:
+                  EVENT_NAME: ${{ github.event_name }}
+                  TAG: ${{ github.event.release.tag_name }}
+                  # `format` keeps `false` from becoming the empty string
+                  RELEASE_PRERELEASE: ${{ github.event_name == 'release' && format('{0}', github.event.release.prerelease) || '' }}
+              run: node .github/scripts/release-check.js
+
+            # The tree that is packaged must hold no secret. CI scanned each commit as it was pushed;
+            # this is the last look, at what will be shipped.
+            - name: Install gitleaks
+              run: bash .github/scripts/install-gitleaks.sh
+
+            - name: Scan the tree for secrets
+              run: gitleaks dir --config .gitleaks.toml --redact --verbose --no-banner --exit-code 1 .
+
+            # No cache: CI on `master` and `next` saves one, and an entry it left could change what
+            # is built here
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  package-manager-cache: false
 
             - name: Install dependencies
-              run: npm ci
+              run: npm ci --ignore-scripts
 
-            - name: Build extension
-              run: npm run vscode:prepublish
+            - name: Run tests
+              run: xvfb-run -a npm test
 
-            - name: Suppress prepublish for packaging loop
-              run: npm pkg set scripts.vscode:prepublish="echo 'already built'"
-
-            - name: Install vsce and ovsx
-              run: npm i @vscode/vsce ovsx -g
-
-            - name: Remove sass-embedded platform binaries
-              run: find node_modules -maxdepth 1 -name 'sass-embedded-*' -type d -exec rm -rf {} + 2>/dev/null || true
-
-            - name: Package and publish all targets
+            - name: Package every VSIX
               env:
-                  VSCE_PAT: ${{ secrets.VSCE_PAT }}
-                  OVSX_PAT: ${{ secrets.OVSX_PAT }}
-                  IS_PRERELEASE: ${{ github.event.release.prerelease }}
-              shell: bash
+                  CHANNEL: ${{ steps.release.outputs.channel }}
+              run: node .github/scripts/package-vsix.js "$CHANNEL"
+
+            - name: Upload VSIX files
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: vsix
+                  path: dist/*.vsix
+                  if-no-files-found: error
+
+    # The only job that can ask for an OIDC token, and only after the environment's approval. It
+    # builds, tests and decides nothing: it checks the files the build made against its own checkout
+    # of the commit, then publishes them. Its steps run only pinned actions, an install with no
+    # scripts, the check, vsce and ovsx.
+    publish:
+        name: Publish to the Marketplace and Open VSX
+        needs: build
+        if: github.event_name == 'release'
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        environment: marketplace
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # No cache: an entry another job saved would be unpacked here before a token is asked for
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  package-manager-cache: false
+
+            # Only for vsce and ovsx, at the versions the lockfile pins
+            - name: Install dependencies
+              run: npm ci --ignore-scripts
+
+            - name: Download VSIX files
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: vsix
+                  path: dist
+
+            - name: Check every VSIX against the commit
+              env:
+                  CHANNEL: ${{ needs.build.outputs.channel }}
+              run: node .github/scripts/check-vsix.js "$CHANNEL"
+
+            # The platform files go first and the universal one last, so no platform is offered the
+            # universal VSIX while its own is still on the way. vsce asks GitHub for a fresh OIDC
+            # token for every file, as each can be exchanged only once.
+            - name: Publish to the Visual Studio Marketplace
+              env:
+                  CHANNEL: ${{ needs.build.outputs.channel }}
+                  ATTEMPT: ${{ github.run_attempt }}
               run: |
-                  SASS_VERSION=$(node -p "require('./node_modules/sass-embedded/package.json').version")
-                  PKG_NAME=$(node -p "require('./package.json').name")
-                  PKG_VERSION=$(node -p "require('./package.json').version")
-                  if [ "$IS_PRERELEASE" = "true" ]; then
-                      PRERELEASE_FLAG="--pre-release"
-                  else
-                      PRERELEASE_FLAG=""
-                  fi
-
-                  # Format: "vscode-target:sass-embedded-pkg-suffix"
-                  # --force is required so npm installs cross-platform binaries
-                  # (bypasses os/cpu field checks on explicit installs)
-                  TARGETS=(
-                      "win32-x64:win32-x64"
-                      "win32-arm64:win32-arm64"
-                      "linux-x64:linux-x64"
-                      "linux-arm64:linux-arm64"
-                      "linux-armhf:linux-arm"
-                      "alpine-x64:linux-musl-x64"
-                      "alpine-arm64:linux-musl-arm64"
-                      "darwin-x64:darwin-x64"
-                      "darwin-arm64:darwin-arm64"
-                  )
-
-                  for ENTRY in "${TARGETS[@]}"; do
-                      VSCODE_TARGET="${ENTRY%%:*}"
-                      NPM_PKG="${ENTRY##*:}"
-                      VSIX_FILE="${PKG_NAME}-${VSCODE_TARGET}-${PKG_VERSION}.vsix"
-
-                      echo "::group::Building $VSCODE_TARGET"
-                      npm install --force --no-save "sass-embedded-${NPM_PKG}@${SASS_VERSION}"
-                      find node_modules -maxdepth 1 -name 'sass-embedded-*' ! -name "sass-embedded-${NPM_PKG}" -type d -exec rm -rf {} + 2>/dev/null || true
-                      vsce package --target "$VSCODE_TARGET" --baseContentUrl "https://github.com/glenn2223/vscode-live-sass-compiler/raw/v${PKG_VERSION}/" $PRERELEASE_FLAG
-                      vsce publish --packagePath "$VSIX_FILE" $PRERELEASE_FLAG
-                      ovsx publish --packagePath "$VSIX_FILE" $PRERELEASE_FLAG
-
-                      rm -rf "node_modules/sass-embedded-${NPM_PKG}"
-                      echo "::endgroup::"
+                  flags=()
+                  case "$CHANNEL" in
+                    pre-release) flags+=(--pre-release) ;;
+                    release) ;;
+                    *) echo "The build decided no channel." >&2; exit 1 ;;
+                  esac
+                  if [ "$ATTEMPT" != 1 ]; then flags+=(--skip-duplicate); fi
+                  universal="dist/$(node -p 'const p = require("./package.json"); `${p.name}-${p.version}.vsix`')"
+                  for file in dist/*.vsix; do
+                    if [ "$file" != "$universal" ]; then
+                      npx --no-install vsce publish --oidc "${flags[@]}" --packagePath "$file"
+                    fi
                   done
+                  npx --no-install vsce publish --oidc "${flags[@]}" --packagePath "$universal"
 
-                  # Universal VSIX: no platform binary, so the extension uses `sass` (pure JS)
-                  # Temporarily un-exclude `sass`, and the packages it needs, from .vscodeignore for this package only
-                  echo "::group::Building universal"
-                  node .github/scripts/sass-fallback-vscodeignore.js >> .vscodeignore
-                  vsce package --baseContentUrl "https://github.com/glenn2223/vscode-live-sass-compiler/raw/v${PKG_VERSION}/" $PRERELEASE_FLAG
-                  git checkout -- .vscodeignore
-
-                  UNIVERSAL_VSIX="${PKG_NAME}-${PKG_VERSION}.vsix"
-
-                  # Don't publish it unless it can compile with only what's inside it
-                  UNPACKED_VSIX="$(mktemp -d)"
-                  unzip -q "$UNIVERSAL_VSIX" -d "$UNPACKED_VSIX"
-                  node .github/scripts/check-universal-vsix.js "$UNPACKED_VSIX"
-
-                  vsce publish --packagePath "$UNIVERSAL_VSIX" $PRERELEASE_FLAG
-                  ovsx publish --packagePath "$UNIVERSAL_VSIX" $PRERELEASE_FLAG
-                  echo "::endgroup::"
-
-            - name: Upload VSIX to release
-              uses: softprops/action-gh-release@v2
-              if: github.ref_type == 'tag'
-              with:
-                  files: |
-                      **/*.vsix
-
-            - name: Upload artifact for temporary reference
-              if: github.ref_type == 'tag'
-              uses: actions/upload-artifact@v4
-              with:
-                  path: |
-                      **/*.vsix
+            - name: Publish to Open VSX
+              env:
+                  CHANNEL: ${{ needs.build.outputs.channel }}
+                  ATTEMPT: ${{ github.run_attempt }}
+              run: |
+                  flags=()
+                  case "$CHANNEL" in
+                    pre-release) flags+=(--pre-release) ;;
+                    release) ;;
+                    *) echo "The build decided no channel." >&2; exit 1 ;;
+                  esac
+                  if [ "$ATTEMPT" != 1 ]; then flags+=(--skip-duplicate); fi
+                  universal="dist/$(node -p 'const p = require("./package.json"); `${p.name}-${p.version}.vsix`')"
+                  for file in dist/*.vsix; do
+                    if [ "$file" != "$universal" ]; then
+                      npx --no-install ovsx publish --trusted-publishing "${flags[@]}" --packagePath "$file"
+                    fi
+                  done
+                  npx --no-install ovsx publish --trusted-publishing "${flags[@]}" --packagePath "$universal"

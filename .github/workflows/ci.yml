@@ -1,0 +1,214 @@
+name: CI
+
+# The cheapest job decides first. Linux scans for secrets, checks, tests and (on a push) packages;
+# Windows and macOS then run the tests, because the extension ships a native compiler for each. A
+# change to documentation alone stops after Linux. Branch protection requires only the last job,
+# "all checks passed": a job that is skipped would otherwise leave a pull request waiting.
+on:
+    push:
+        branches:
+            - master
+            - next
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    linux:
+        name: Linux checks, tests and package
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        outputs:
+            code: ${{ steps.changes.outputs.code }}
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  # The whole history, so the change can be compared with its base without a later
+                  # fetch, which would need the credentials this checkout does not keep
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            # `code` is false only when every changed file is documentation. A base that cannot be
+            # found (a new branch) or no difference at all counts as code. `base` is where the
+            # secret scan starts.
+            - name: See whether anything but documentation changed
+              id: changes
+              shell: bash
+              env:
+                  EVENT: ${{ github.event_name }}
+                  PUSH_BEFORE: ${{ github.event.before }}
+                  PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  case "$EVENT" in
+                    push) base="$PUSH_BEFORE" ;;
+                    pull_request) base="$PULL_REQUEST_BASE" ;;
+                    *) base="$(git merge-base origin/master HEAD || true)" ;;
+                  esac
+                  code=true
+                  if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+                    echo "base=$base" >> "$GITHUB_OUTPUT"
+                    changed="$(git diff --name-only "$base" HEAD)"
+                    # A here-string, not a pipe: `grep -q` stopping early would fail the pipe
+                    if [ -n "$changed" ] &&
+                      ! grep -qvE '\.md$|^docs/|^ai/|^\.github/ISSUE_TEMPLATE/|^LICENSE$' <<<"$changed"; then
+                      code=false
+                    fi
+                  fi
+                  echo "Changed beyond documentation: $code"
+                  echo "code=$code" >> "$GITHUB_OUTPUT"
+
+            # Every commit the push or pull request adds is scanned, not only the tree it ends with,
+            # so a secret added and then removed is still caught. With no base (a new branch) the
+            # whole history is. Findings are redacted; `.gitleaks.toml` says what is allowed.
+            - name: Install gitleaks
+              run: bash .github/scripts/install-gitleaks.sh
+
+            - name: Scan the new commits for secrets
+              env:
+                  BASE: ${{ steps.changes.outputs.base }}
+              run: |
+                  options=()
+                  if [ -n "$BASE" ] && [ -n "$(git rev-list "$BASE..HEAD")" ]; then
+                    options=(--log-opts="$BASE..HEAD")
+                  fi
+                  gitleaks git --config .gitleaks.toml --redact --verbose --no-banner --exit-code 1 "${options[@]}"
+
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+
+            - name: Install dependencies
+              id: install
+              run: npm ci --ignore-scripts
+
+            # Only what the extension ships; development tools do not reach users
+            - name: Audit shipped dependencies
+              run: npm audit --omit=dev
+
+            - name: Lint
+              run: npm run lint
+
+            # Runs even when the steps above failed, so one run reports everything
+            - name: Run tests
+              if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+              run: xvfb-run -a npm test
+
+            - name: Build for production
+              if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+              run: npm run vscode:prepublish
+
+            # The universal VSIX has no native compiler, so the extension falls back to pure JS
+            # `sass`, which must be packaged with everything it needs. This removes the native
+            # compilers, so the tests then run again with the pure JS one
+            - name: Check the universal VSIX can compile
+              if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+              run: node .github/scripts/package-vsix.js universal
+
+            - name: Run tests with the pure JS compiler
+              if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+              run: xvfb-run -a npm test
+
+            # A push packages every VSIX, as Publish does, and checks each one; a pull request does not
+            - name: Decide the channel
+              id: channel
+              if: github.event_name != 'pull_request'
+              run: node .github/scripts/release-check.js
+
+            - name: Package every VSIX
+              if: github.event_name != 'pull_request'
+              env:
+                  CHANNEL: ${{ steps.channel.outputs.channel }}
+              run: |
+                  node .github/scripts/package-vsix.js "$CHANNEL"
+                  node .github/scripts/check-vsix.js "$CHANNEL"
+
+            - name: Upload VSIX files
+              if: github.event_name != 'pull_request'
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: vsix
+                  path: dist/*.vsix
+                  if-no-files-found: error
+
+    # Windows resolves paths and opens folders differently, so the tests run here too
+    windows:
+        name: Windows tests
+        needs: linux
+        if: needs.linux.outputs.code == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 20
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci --ignore-scripts
+
+            - name: Run tests
+              run: npm test
+
+    macos:
+        name: macOS tests
+        needs: linux
+        if: needs.linux.outputs.code == 'true'
+        runs-on: macos-latest
+        timeout-minutes: 20
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Set up Node.js
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci --ignore-scripts
+
+            - name: Run tests
+              run: npm test
+
+    # The one check branch protection requires. A job skipped for a documentation-only change counts
+    # as passing; anything else that did not succeed fails it.
+    passed:
+        name: all checks passed
+        needs:
+            - linux
+            - windows
+            - macos
+        if: always()
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - name: Every job passed, or was skipped
+              env:
+                  LINUX: ${{ needs.linux.result }}
+                  RESULTS: ${{ join(needs.*.result, ' ') }}
+              run: |
+                  if [ "$LINUX" != success ]; then echo "The Linux job ended with $LINUX." >&2; exit 1; fi
+                  for result in $RESULTS; do
+                    case "$result" in
+                      success | skipped) ;;
+                      *) echo "A job ended with $result." >&2; exit 1 ;;
+                    esac
+                  done

@@ -1,0 +1,7 @@
+# What the secret scans in CI and Publish look for: every one of gitleaks's own rules. Nothing is
+# allowed. If a test ever has to hold a fake credential, allow it here with the narrowest entry that
+# works (tied to the one rule it trips and to the test's path) and say why it is safe; never turn a
+# rule off. A real secret that is found is revoked, not allowed.
+
+[extend]
+useDefault = true
